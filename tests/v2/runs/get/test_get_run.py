@@ -270,6 +270,59 @@ class TestGetRun:
         assert "V" in returned_units
         assert "A" in returned_units
 
+    @pytest.mark.parametrize("points", [1, 3])
+    def test_axes_come_back_as_they_were_sent(
+        self, client: TofuPilot, procedure_id: str, points: int
+    ) -> None:
+        """The axes read back equal the axes sent, a one-point sweep included."""
+        started_at, ended_at = get_random_test_dates()
+        unique_id = uid()
+        # Nothing here is monotonic: the role can only come from what was sent.
+        sweep = {
+            "name": "iv_sweep",
+            "outcome": "PASS",
+            "x_axis": {
+                "name": "Voltage", "units": "V", "description": "Swept voltage",
+                "data": [38.6, 38.7, 38.6][:points],
+            },
+            "y_axis": [
+                {"name": "Current", "units": "A", "data": [0.0001, 0.0002, 0.0001][:points]},
+                {"name": "CH2", "units": "V", "data": [2.0, 1.0, 3.0][:points]},
+                {"name": "CH1", "units": "V", "data": [5.0, 5.0, 4.0][:points]},
+            ],
+        }
+        created = client.runs.create(
+            serial_number=f"SN-AXES-{unique_id}",
+            procedure_id=procedure_id,
+            part_number=f"PART-AXES-{unique_id}",
+            started_at=started_at,
+            outcome="PASS",
+            ended_at=ended_at,
+            phases=[{
+                "name": "Sweep",
+                "outcome": "PASS",
+                "started_at": started_at,
+                "ended_at": ended_at,
+                "measurements": [sweep],
+            }],
+        )
+        assert_create_run_success(created)
+
+        def sent(axis):
+            return (axis["data"], axis["units"], axis["name"], axis.get("description"))
+
+        def read(axis):
+            return (axis.data, axis.units, axis.name, axis.description)
+
+        run = client.runs.get(id=created.id)
+        measurement = run.phases[0].measurements[0]
+        assert read(measurement.x_axis) == sent(sweep["x_axis"])
+        assert [read(y) for y in measurement.y_axis] == [sent(y) for y in sweep["y_axis"]]
+        # The deprecated list holds the same series, X first.
+        assert [read(s) for s in measurement.data_series] == [
+            sent(sweep["x_axis"]), *[sent(y) for y in sweep["y_axis"]]
+        ]
+
     def test_get_run_includes_mdm_with_validators_and_aggregations(
         self, client: TofuPilot, procedure_id: str
     ) -> None:

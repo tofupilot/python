@@ -186,6 +186,33 @@ for path_key, methods in spec.get('paths', {}).items():
             op['x-speakeasy-name-override'] = 'delete_attachment'
             print("  Added name override for unit-deleteAttachment")
 
+# Fix 5: Keep the public names of the axes sent to runs.create (models.XAxis,
+# models.YAxi). Speakeasy shortens a name only while it is unique, and the
+# responses carry x_axis / y_axis too: as named components there, they leave
+# the short names alone. A name override would rename the field with the type.
+components = spec.setdefault('components', {}).setdefault('schemas', {})
+
+def name_output_axes(obj, prefix):
+    if isinstance(obj, dict):
+        props = obj.get('properties')
+        if isinstance(props, dict) and 'x_axis' in props and 'y_axis' in props:
+            components[f'{prefix}XAxis'] = props['x_axis']
+            components[f'{prefix}YAxis'] = props['y_axis']['items']
+            props['x_axis'] = {'$ref': f'#/components/schemas/{prefix}XAxis'}
+            props['y_axis']['items'] = {'$ref': f'#/components/schemas/{prefix}YAxis'}
+            print(f"  Named the {prefix} axes")
+            return
+        for v in obj.values():
+            name_output_axes(v, prefix)
+    elif isinstance(obj, list):
+        for v in obj:
+            name_output_axes(v, prefix)
+
+for path_key, prefix in (('/v2/runs/{id}', 'RunGet'),
+                         ('/v2/phases/{id}', 'PhaseGet'),
+                         ('/v2/measurements/{id}', 'MeasurementGet')):
+    name_output_axes(spec['paths'][path_key]['get']['responses'], prefix)
+
 print("  Security scheme kept as http/bearer")
 
 with open('.tmp/openapi-fixed.json', 'w') as f:
